@@ -181,7 +181,7 @@ class SystemEntityQueryFrameworkTests {
     @get:Rule val isolation = TestIsolationRule()
 
     @Test
-    @org.robolectric.SdkSuppress(minSdk = 31)
+    @android.annotation.SuppressLint("NewApi") // AppSearch is API 31+; this class runs at SDK 35 (@Config above).
     fun spotlightIndexesOnlyTitlesAndProjects() {
         val document = SystemSearchIndex.document(directoryServer().sessions[0], serverKey)
         assertEquals("Fix login", document.getPropertyString("name"))
