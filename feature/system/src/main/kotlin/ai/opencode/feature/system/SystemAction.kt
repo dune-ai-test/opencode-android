@@ -88,8 +88,14 @@ data class SystemAction(
         }
 
         /** Percent-decoding only, as `URLComponents`: a `+` stays a `+`. */
-        private fun decode(value: String): String? =
-            runCatching { URLDecoder.decode(value.replace("+", "%2B"), Charsets.UTF_8) }.getOrNull()
+        private fun decode(value: String): String? = runCatching {
+            val escaped = value.replace("+", "%2B")
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                URLDecoder.decode(escaped, Charsets.UTF_8)
+            } else {
+                URLDecoder.decode(escaped, "UTF-8")
+            }
+        }.getOrNull()
     }
 }
 

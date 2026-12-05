@@ -181,6 +181,7 @@ class SystemEntityQueryFrameworkTests {
     @get:Rule val isolation = TestIsolationRule()
 
     @Test
+    @androidx.annotation.RequiresApi(31)
     fun spotlightIndexesOnlyTitlesAndProjects() {
         val document = SystemSearchIndex.document(directoryServer().sessions[0], serverKey)
         assertEquals("Fix login", document.getPropertyString("name"))
