@@ -31,6 +31,8 @@ import android.location.LocationListener
 import android.location.LocationManager
 import android.location.LocationRequest
 import android.net.Uri
+import android.os.Build
+import android.os.Looper
 import android.provider.Settings
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
@@ -386,10 +388,13 @@ private object LiveLocation {
             return@callbackFlow
         }
         val listener = LocationListener { trySend(it) }
-        val request = LocationRequest.Builder(1_000L).setQuality(LocationRequest.QUALITY_HIGH_ACCURACY).build()
-        val executor: Executor = context.mainExecutor
         for (provider in providers) {
-            runCatching { manager.requestLocationUpdates(provider, request, executor, listener) }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val request = LocationRequest.Builder(1_000L).setQuality(LocationRequest.QUALITY_HIGH_ACCURACY).build()
+                runCatching { manager.requestLocationUpdates(provider, request, context.mainExecutor, listener) }
+            } else {
+                runCatching { manager.requestLocationUpdates(provider, 1_000L, 0f, listener, Looper.getMainLooper()) }
+            }
         }
         awaitClose { manager.removeUpdates(listener) }
     }
@@ -417,21 +422,28 @@ private object LiveLocation {
         return best ?: throw LocationClientError.Unavailable
     }
 
+    @Suppress("DEPRECATION")
     private suspend fun reverseGeocode(context: Context, fix: Location): Address? {
         if (!Geocoder.isPresent()) return null
         return withTimeoutOrNull(geocodeTimeout) {
-            suspendCancellableCoroutine { continuation ->
-                runCatching {
-                    Geocoder(context).getFromLocation(fix.latitude, fix.longitude, 1, object : Geocoder.GeocodeListener {
-                        override fun onGeocode(addresses: MutableList<Address>) {
-                            if (continuation.isActive) continuation.resume(addresses.firstOrNull())
-                        }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                suspendCancellableCoroutine { continuation ->
+                    runCatching {
+                        Geocoder(context).getFromLocation(fix.latitude, fix.longitude, 1, object : Geocoder.GeocodeListener {
+                            override fun onGeocode(addresses: MutableList<Address>) {
+                                if (continuation.isActive) continuation.resume(addresses.firstOrNull())
+                            }
 
-                        override fun onError(errorMessage: String?) {
-                            if (continuation.isActive) continuation.resume(null)
-                        }
-                    })
-                }.onFailure { if (continuation.isActive) continuation.resume(null) }
+                            override fun onError(errorMessage: String?) {
+                                if (continuation.isActive) continuation.resume(null)
+                            }
+                        })
+                    }.onFailure { if (continuation.isActive) continuation.resume(null) }
+                }
+            } else {
+                withContext(Dispatchers.IO) {
+                    runCatching { Geocoder(context).getFromLocation(fix.latitude, fix.longitude, 1) }.getOrNull()?.firstOrNull()
+                }
             }
         }
     }
