@@ -6,6 +6,8 @@ import ai.opencode.core.haptics.HapticsClient
 import ai.opencode.core.motion.rememberReduceMotion
 import ai.opencode.core.ui.OpenCodeTheme
 import android.graphics.RuntimeShader
+import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Spacer
@@ -329,25 +331,32 @@ fun ResonanceFieldView(scene: ResonanceFieldScene, input: ResonanceFieldInput, m
             .fillMaxSize()
             .clearAndSetSemantics { }
             .drawWithCache {
-                val ground = RuntimeShader(ResonanceGroundShaderSource)
-                val mark = RuntimeShader(ResonanceMarkShaderSource)
-                onDrawBehind {
-                    val nanos = frameNanos.longValue
-                    renderer.isDark = currentDark
-                    renderer.draw(
-                        drawContext.canvas.nativeCanvas,
-                        ground,
-                        mark,
-                        currentScene,
-                        if (nanos == 0L) System.nanoTime() / 1e9 else nanos / 1e9,
-                        size.width,
-                        size.height,
-                        density,
-                    )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    val (ground, mark) = resonanceShaders()
+                    onDrawBehind {
+                        val nanos = frameNanos.longValue
+                        renderer.isDark = currentDark
+                        renderer.draw(
+                            drawContext.canvas.nativeCanvas,
+                            ground,
+                            mark,
+                            currentScene,
+                            if (nanos == 0L) System.nanoTime() / 1e9 else nanos / 1e9,
+                            size.width,
+                            size.height,
+                            density,
+                        )
+                    }
+                } else {
+                    onDrawBehind { }
                 }
             },
     )
 }
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private fun resonanceShaders(): Pair<RuntimeShader, RuntimeShader> =
+    RuntimeShader(ResonanceGroundShaderSource) to RuntimeShader(ResonanceMarkShaderSource)
 
 /**
  * Sends a finger on this element to the field: a drag from its first point. Positions are in

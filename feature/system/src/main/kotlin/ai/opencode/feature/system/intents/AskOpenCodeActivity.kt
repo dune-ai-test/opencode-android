@@ -99,7 +99,9 @@ class AskOpenCodeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        window.setHideOverlayWindows(true)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            window.setHideOverlayWindows(true)
+        }
         window.decorView.filterTouchesWhenObscured = true
         if (savedInstanceState == null) model.start(intent, sendsAtOnce = AppActionActivity.isVerifiedAssistant(this))
         setContent {

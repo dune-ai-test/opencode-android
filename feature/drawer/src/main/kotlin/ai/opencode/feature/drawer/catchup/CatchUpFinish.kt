@@ -1,7 +1,6 @@
 package ai.opencode.feature.drawer.catchup
 
 import ai.opencode.core.motion.MotionRole
-import ai.opencode.core.motion.transitionBlurEffect
 import ai.opencode.core.ui.OpenCodeIcon
 import ai.opencode.core.ui.OpenCodeTextStyles
 import ai.opencode.core.ui.OpenCodeTheme
@@ -364,7 +363,7 @@ fun DrawerCatchUpFinishedLabel(
                     if (alpha <= 0.001f) return@drawWithContent
                     oldTitleLayer.alpha = alpha
                     oldTitleLayer.translationY = frame.oldTitleOffset.toFloat().dp.toPx()
-                    oldTitleLayer.renderEffect = transitionBlurEffect(frame.oldTitleBlur.toFloat().dp.toPx())
+                    oldTitleLayer.renderEffect = null
                     oldTitleLayer.record { this@drawWithContent.drawContent() }
                     drawLayer(oldTitleLayer)
                 },
@@ -379,7 +378,7 @@ fun DrawerCatchUpFinishedLabel(
                     if (alpha <= 0.001f) return@drawWithContent
                     newTitleLayer.alpha = alpha
                     newTitleLayer.translationY = frame.newTitleOffset.toFloat().dp.toPx()
-                    newTitleLayer.renderEffect = transitionBlurEffect(frame.newTitleBlur.toFloat().dp.toPx())
+                    newTitleLayer.renderEffect = null
                     newTitleLayer.record { this@drawWithContent.drawContent() }
                     drawLayer(newTitleLayer)
                 },
@@ -403,7 +402,7 @@ fun DrawerCatchUpFinishedLabel(
                     countLayer.scaleX = scale
                     countLayer.scaleY = scale
                     countLayer.pivotOffset = Offset(size.width, size.height / 2f)
-                    countLayer.renderEffect = transitionBlurEffect(frame.countBlur.toFloat().dp.toPx())
+                    countLayer.renderEffect = null
                     countLayer.record { this@drawWithContent.drawContent() }
                     drawLayer(countLayer)
                 },

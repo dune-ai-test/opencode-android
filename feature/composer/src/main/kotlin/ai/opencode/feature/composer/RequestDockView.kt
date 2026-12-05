@@ -9,7 +9,6 @@ import ai.opencode.core.motion.Motion
 import ai.opencode.core.motion.MotionPhase
 import ai.opencode.core.motion.MotionReduce
 import ai.opencode.core.motion.rememberReduceMotion
-import ai.opencode.core.motion.transitionBlurEffect
 import ai.opencode.core.ui.OpenCodeIcon
 import ai.opencode.core.ui.OpenCodeShape
 import ai.opencode.core.ui.OpenCodeTextStyles
@@ -299,7 +298,7 @@ fun RequestDockView(
                     this.alpha = alpha
                     translationY = rise.dp.toPx()
                     val radius = blur.dp.toPx()
-                    renderEffect = transitionBlurEffect(radius)
+                    renderEffect = null
                 }
                 .testTag(if (leaving) "request-dock-leaving" else "request-dock")
                 .semantics {

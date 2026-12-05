@@ -1,6 +1,7 @@
 package ai.opencode.feature.system.liveactivity
 
 import ai.opencode.core.dependencies.Clock
+import ai.opencode.core.dependencies.registerReceiverCompat
 import ai.opencode.core.log.AppLog
 import ai.opencode.feature.system.notifications.SystemNotificationChannels
 import android.annotation.SuppressLint
@@ -158,7 +159,7 @@ internal object LiveUpdateSystem {
             addAction(NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED)
             addAction(NotificationManager.ACTION_NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED)
         }
-        context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        context.registerReceiverCompat(receiver, filter, exported = false)
         awaitClose { context.unregisterReceiver(receiver) }
     }
 

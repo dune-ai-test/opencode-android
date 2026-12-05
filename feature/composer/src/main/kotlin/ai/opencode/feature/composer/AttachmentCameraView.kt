@@ -168,7 +168,14 @@ fun AttachmentCameraView(
     val sceneActive = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
 
     camera.reduceMotion = reduceMotion
-    camera.displayRotation = { view.display?.rotation ?: Surface.ROTATION_0 }
+    camera.displayRotation = {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            view.display?.rotation ?: Surface.ROTATION_0
+        } else {
+            @Suppress("DEPRECATION")
+            (view.context.getSystemService(android.view.WindowManager::class.java)?.defaultDisplay?.rotation ?: Surface.ROTATION_0)
+        }
+    }
     camera.activity = context.findActivity()
     camera.lifecycle = lifecycleOwner
 

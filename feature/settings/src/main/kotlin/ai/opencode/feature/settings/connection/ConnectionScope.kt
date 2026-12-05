@@ -6,6 +6,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.RuntimeShader
 import android.graphics.Shader
+import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -15,6 +17,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.lifecycle.Lifecycle
@@ -166,8 +170,13 @@ internal class ConnectionScopeRenderer {
     var highContrast = false
 
     private val raster = ConnectionTraceRaster()
-    private val shader = RuntimeShader(ConnectionScopeShaders.CONNECTION_SCOPE_FRAGMENT)
-    private val brush = ShaderBrush(shader)
+    private var shaderRef: Shader? = null
+    private var brush: ShaderBrush? = null
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun shader(): RuntimeShader =
+        shaderRef as? RuntimeShader
+            ?: RuntimeShader(ConnectionScopeShaders.CONNECTION_SCOPE_FRAGMENT).also { shaderRef = it }
     private var grid: DotScopeGrid? = null
     /** Two fields, alternated per frame, so the render thread never reads one being written. */
     private var fields: List<Pair<Bitmap, BitmapShader>> = emptyList()
@@ -226,9 +235,14 @@ internal class ConnectionScopeRenderer {
 
         raster.render(monitor.health, grid, now, elapsed, isStill, highContrast, pixels)
         bitmap.setPixels(pixels, 0, grid.columns, 0, 0, grid.columns, grid.rows)
-        shader.setInputShader("field", fieldShader)
 
         val (main, mainCore) = trace!!
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            drawFallbackDots(scope, grid, palette, main, mainCore)
+            return
+        }
+        val shader = shader()
+        shader.setInputShader("field", fieldShader)
         shader.setFloatUniform("grid", grid.pitch, grid.columns.toFloat(), grid.rows.toFloat(), grid.scale)
         shader.setFloatUniform("origin", grid.originX, grid.originY, grid.width, grid.height)
         shader.setFloatUniform("state", if (isDark) 1f else 0f, if (highContrast) 1.3f else 1f, FIELD_SCALE, 0f)
@@ -237,7 +251,37 @@ internal class ConnectionScopeRenderer {
         shader.setFloatUniform("mainCore", mainCore.r, mainCore.g, mainCore.b, mainCore.a)
         shader.setFloatUniform("alertTint", palette.alert.r, palette.alert.g, palette.alert.b, palette.alert.a)
         shader.setFloatUniform("alertCore", palette.alertCore.r, palette.alertCore.g, palette.alertCore.b, palette.alertCore.a)
-        scope.drawRect(brush)
+        scope.drawRect(brush ?: ShaderBrush(shader).also { brush = it })
+    }
+
+    /** Pre-API 33: the same CPU-lit field, drawn dot by dot. */
+    private fun drawFallbackDots(scope: DrawScope, grid: DotScopeGrid, palette: ScopePalette, main: ScopeColor, mainCore: ScopeColor) {
+        for (row in 0 until grid.rows) {
+            for (column in 0 until grid.columns) {
+                val packed = pixels[row * grid.columns + column]
+                val alertLight = ((packed shr 16) and 0xFF) / 255f * FIELD_SCALE
+                val mainLight = ((packed shr 8) and 0xFF) / 255f * FIELD_SCALE
+                val freshness = (packed and 0xFF) / 255f
+                val light = max(mainLight, alertLight)
+                if (light < 0.04f) continue
+                val from = if (alertLight > mainLight) {
+                    palette.alert to palette.alertCore
+                } else {
+                    main to mainCore
+                }
+                val r = from.first.r + (from.second.r - from.first.r) * freshness
+                val g = from.first.g + (from.second.g - from.first.g) * freshness
+                val b = from.first.b + (from.second.b - from.first.b) * freshness
+                scope.drawCircle(
+                    color = Color(r, g, b, light.coerceIn(0f, 1f)),
+                    radius = grid.pitch * (0.16f + 0.22f * min(1f, light)),
+                    center = Offset(
+                        grid.originX + (column + 0.5f) * grid.pitch,
+                        grid.originY + (row + 0.5f) * grid.pitch,
+                    ),
+                )
+            }
+        }
     }
 }
 

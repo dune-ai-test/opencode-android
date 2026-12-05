@@ -14,7 +14,8 @@ import android.graphics.RuntimeShader
  * cells in the same row-major order and skips any farther than a pitch, which composites the same
  * cells in the same order.
  *
- * minSdk is 33, so `RuntimeShader` (API 33) is always available and no Canvas fallback is needed.
+ * `RuntimeShader` is API 33+; older systems draw the packed cells on the CPU (see
+ * [AgentActivityOrb]'s fallback).
  *
  * Uniforms:
  * - `header0`: originX, originY, pitch, scale

@@ -10,7 +10,6 @@ import ai.opencode.core.motion.MotionPhase
 import ai.opencode.core.motion.MotionRollDirection
 import ai.opencode.core.motion.MotionTransition
 import ai.opencode.core.motion.rememberReduceMotion
-import ai.opencode.core.motion.transitionBlurEffect
 import ai.opencode.core.store.StoreOf
 import ai.opencode.core.store.observe
 import ai.opencode.core.ui.OpenCodeIcon
@@ -960,7 +959,7 @@ private fun WorkingLine(
                     copyLayer.alpha = alpha
                     copyLayer.scaleX = scale
                     copyLayer.scaleY = scale
-                    copyLayer.renderEffect = transitionBlurEffect(pose.copyBlur.toFloat() * density)
+                    copyLayer.renderEffect = null
                     copyLayer.record { this@drawWithContent.drawContent() }
                     drawLayer(copyLayer)
                 },
@@ -985,7 +984,7 @@ private fun WorkingLine(
                             indicatorLayer.scaleY = scale
                             indicatorLayer.pivotOffset = Offset(0f, size.height / 2f)
                             indicatorLayer.translationX = (COPY_CENTRE * (1 - scale)).toPx()
-                            indicatorLayer.renderEffect = transitionBlurEffect(pose.indicatorBlur.toFloat() * density)
+                            indicatorLayer.renderEffect = null
                             indicatorLayer.record { this@drawWithContent.drawContent() }
                             drawLayer(indicatorLayer)
                         }

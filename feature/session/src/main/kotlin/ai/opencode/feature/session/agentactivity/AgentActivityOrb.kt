@@ -1,5 +1,9 @@
 package ai.opencode.feature.session.agentactivity
 
+import android.os.Build
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.nativeCanvas
@@ -7,6 +11,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /**
@@ -201,6 +206,10 @@ object AgentActivityOrb {
         val m = margin(sizeDp) * density
         val side = box + 2 * m
         val packed = pack(field, cells, area = side, size = sizeDp, density = density, dark = dark, out = scratch)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            drawOrbFallback(packed, box, m, dark)
+            return
+        }
         val shader = AgentActivityShaders.orbShader
         shader.setFloatUniform("header0", packed.header0)
         shader.setFloatUniform("header1", packed.header1)
@@ -213,6 +222,67 @@ object AgentActivityOrb {
         translate((size.width - box) / 2 - m, (size.height - box) / 2 - m) {
             drawIntoCanvas { it.nativeCanvas.drawRect(0f, 0f, side, side, AgentActivityShaders.orbPaint) }
         }
+    }
+
+    /** Pre-API 33: the packed glow and discs, drawn without AGSL. */
+    private fun DrawScope.drawOrbFallback(packed: Packed, box: Float, marginPx: Float, dark: Boolean) {
+        val originX = packed.header0[0]
+        val originY = packed.header0[1]
+        val pitch = packed.header0[2]
+        if (pitch <= 0f) return
+        val glowAmount = packed.header1[0]
+        val glowPeak = packed.header1[1]
+        val a0 = packed.header1[3]
+        val top = if (dark) 0.96f else 1f
+        translate((size.width - box) / 2 - marginPx, (size.height - box) / 2 - marginPx) {
+            val gridCentre = Offset(originX + 3.5f * pitch, originY + 3.5f * pitch)
+            if (glowAmount > 1e-3f && glowPeak > 1e-3f) {
+                val glow = Color(packed.glowRGB[0], packed.glowRGB[1], packed.glowRGB[2])
+                val peakAlpha = (glowAmount * glowPeak).coerceIn(0f, 1f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(glow.copy(alpha = peakAlpha), glow.copy(alpha = 0f)),
+                        center = gridCentre,
+                        radius = pitch * 7f,
+                    ),
+                    center = gridCentre,
+                    radius = pitch * 7f,
+                )
+            }
+            for (index in 0 until 49) {
+                val base = index * 4
+                val dotSize = packed.cells[base + 3]
+                if (dotSize <= 0f) continue
+                val light = packed.cells[base].coerceIn(0f, 1f)
+                val fresh = packed.cells[base + 1].coerceIn(0f, 1f)
+                val accentWeight = packed.cells[base + 2].coerceIn(0f, 1f)
+                val row = index / 7
+                val column = index % 7
+                val shrink = 1.0 + ((0.82 + 0.18 * fresh) - 1.0) * smoothstep(0.03, 0.2, light.toDouble())
+                val radius = ((0.25 + 0.17 * light.toDouble().pow(0.6)) * shrink * pitch * dotSize).toFloat()
+                if (radius <= 0f) continue
+                val expPow = (if (dark) 0.9 else 0.75) * (1.4 + (1.0 - 1.4) * fresh)
+                val alpha = a0 + (top - a0) * light.toDouble().pow(max(expPow, 1e-5)).toFloat()
+                val core = (light * light * 1.1f).coerceIn(0f, 0.9f) * (0.3f + 0.7f * fresh)
+                fun mixed(baseLow: FloatArray, baseHigh: FloatArray, offset: Int): Float =
+                    baseLow[offset] + (baseHigh[offset] - baseLow[offset]) * core
+                fun accentMixed(offset: Int): Float {
+                    val neutral = mixed(packed.neutral, packed.neutralCore, offset)
+                    val accent = mixed(packed.accent, packed.accentCore, offset)
+                    return neutral + (accent - neutral) * accentWeight
+                }
+                drawCircle(
+                    color = Color(accentMixed(0), accentMixed(1), accentMixed(2), alpha.coerceIn(0f, 1f)),
+                    radius = radius,
+                    center = Offset(originX + (column + 0.5f) * pitch, originY + (row + 0.5f) * pitch),
+                )
+            }
+        }
+    }
+
+    private fun smoothstep(edge0: Double, edge1: Double, x: Double): Double {
+        val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0.0, 1.0)
+        return t * t * (3 - 2 * t)
     }
 }
 

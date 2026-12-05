@@ -2,7 +2,6 @@ package ai.opencode.feature.composer
 
 import ai.opencode.core.motion.Motion
 import ai.opencode.core.motion.MotionTunables
-import ai.opencode.core.motion.transitionBlurEffect
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -47,6 +46,6 @@ object AttachmentRemoval {
         scaleX = scale
         scaleY = scale
         val radius = with(density) { (MotionTunables.blurSubtle.value * p).toPx() }
-        renderEffect = transitionBlurEffect(radius)
+        renderEffect = null
     }
 }

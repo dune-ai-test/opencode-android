@@ -431,10 +431,11 @@ private class SpeechSetup(private val context: Context) {
      * with [DictationModelNotInstalled] and nothing is resolved yet.
      */
     suspend fun loadedModel(install: Boolean): LoadedSpeech {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) throw DictationError.LocaleUnsupported()
         val (language, onDevice, isInstallFallback) = setup(install)
         return withContext(Dispatchers.Main) {
             val recognizer = if (onDevice) {
-                SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+                createOnDeviceRecognizer()
             } else {
                 SpeechRecognizer.createSpeechRecognizer(context)
             }
@@ -446,6 +447,7 @@ private class SpeechSetup(private val context: Context) {
      * One shared resolution and install: every load joins the one under way. A
      * failure isn't kept, so a later attempt retries.
      */
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     private suspend fun setup(install: Boolean): Language = mutex.withLock {
         resolved?.let { return it }
         val onDevice = withContext(Dispatchers.Main) { SpeechRecognizer.isOnDeviceRecognitionAvailable(context) }
@@ -471,9 +473,14 @@ private class SpeechSetup(private val context: Context) {
         result
     }
 
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun createOnDeviceRecognizer(): SpeechRecognizer =
+        SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+
     /** What the recognizer supports, or nil when it can't say (dictation then tries the current language). */
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     private suspend fun support(onDevice: Boolean): RecognitionSupport? = withContext(Dispatchers.Main) {
-        val recognizer = if (onDevice) SpeechRecognizer.createOnDeviceSpeechRecognizer(context) else SpeechRecognizer.createSpeechRecognizer(context)
+        val recognizer = if (onDevice) createOnDeviceRecognizer() else SpeechRecognizer.createSpeechRecognizer(context)
         try {
             suspendCancellableCoroutine { continuation ->
                 recognizer.checkRecognitionSupport(
@@ -496,6 +503,7 @@ private class SpeechSetup(private val context: Context) {
     }
 
     /** Downloads the on-device model for [language]: true installed, null scheduled, false when it won't be there. */
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     private suspend fun install(language: String): Boolean? = withContext(Dispatchers.Main) {
         val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
@@ -518,6 +526,7 @@ private class SpeechSetup(private val context: Context) {
      * request and this polling by [INSTALL_WAIT]. False if no longer pending (declined or failed)
      * after [INSTALL_GRACE].
      */
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     private suspend fun awaitInstalled(language: String): Boolean {
         val started = SystemClock.uptimeMillis()
         while (true) {
@@ -646,12 +655,14 @@ private class LoadedSpeech(
             channel.trySend(DictationResult(spaced(text), isFinal = false))
         }
 
+        @RequiresApi(Build.VERSION_CODES.TIRAMISU)
         override fun onSegmentResults(segmentResults: Bundle) {
             val text = text(segmentResults)?.takeIf { it.isNotBlank() } ?: return
             channel.trySend(DictationResult(spaced(text), isFinal = true))
             hasFinal = true
         }
 
+        @RequiresApi(Build.VERSION_CODES.TIRAMISU)
         override fun onEndOfSegmentedSession() = end(null)
 
         override fun onResults(results: Bundle?) {

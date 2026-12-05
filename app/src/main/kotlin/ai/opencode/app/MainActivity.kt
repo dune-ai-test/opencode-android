@@ -207,6 +207,7 @@ class MainActivity : ComponentActivity() {
 
     /** The splash's day/night colour follows the app's night mode, so that mirrors Appearance. */
     private fun followAppearanceNightMode() {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) return
         val uiModeManager = getSystemService(UiModeManager::class.java)
         lifecycleScope.launch {
             shared(ThemeSharedKeys.appearanceColorScheme).flow.collect { scheme ->

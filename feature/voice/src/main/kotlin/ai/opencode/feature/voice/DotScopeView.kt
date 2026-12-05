@@ -13,7 +13,9 @@ import android.graphics.BitmapShader
 import android.graphics.ColorSpace
 import android.graphics.RuntimeShader
 import android.graphics.Shader
+import android.os.Build
 import android.util.Half
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -24,7 +26,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -128,8 +133,12 @@ fun DotScopeView(
             .clearAndSetSemantics {},
     ) {
         @Suppress("UNUSED_EXPRESSION") frame
-        val brush = scope.brush ?: return@Canvas
-        drawRect(brush)
+        val brush = scope.brush
+        if (brush != null) {
+            drawRect(brush)
+        } else {
+            scope.drawFallback(this)
+        }
     }
 }
 
@@ -187,7 +196,18 @@ class DotScopeRenderer private constructor() {
     var isQuiet = false
         private set
 
-    private val shader = RuntimeShader(DotScopeShaders.dotScopeFragment)
+    private var shaderRef: Shader? = null
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun shader(): RuntimeShader =
+        shaderRef as? RuntimeShader ?: RuntimeShader(DotScopeShaders.dotScopeFragment).also { shaderRef = it }
+
+    /** The last simulated frame, published for the pre-API 33 fallback. */
+    private var fallbackField = FloatArray(0)
+    private var fallbackGrid: DotScopeGrid? = null
+    private var fallbackDark = true
+    private var fallbackDictation = false
+
     private var grid: DotScopeGrid? = null
     private var field = FloatArray(0)
     private var bitmap: Bitmap? = null
@@ -251,15 +271,23 @@ class DotScopeRenderer private constructor() {
             // withContext. A handoff/reset also rejects an old surface's completed frame.
             if (generation != clockGeneration) return@withLock false
             PerfTrace.section("dot_scope_publish") {
-                pixels?.let { bitmap?.copyPixelsFromBuffer(it) }
-                if (bitmap !== publishedBitmap) {
-                    val input = BitmapShader(checkNotNull(bitmap), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-                        .apply { filterMode = BitmapShader.FILTER_MODE_NEAREST }
-                    shader.setInputBuffer("field", input)
-                    publishedBitmap = bitmap
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    val shader = shader()
+                    pixels?.let { bitmap?.copyPixelsFromBuffer(it) }
+                    if (bitmap !== publishedBitmap) {
+                        val input = BitmapShader(checkNotNull(bitmap), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+                            .apply { filterMode = BitmapShader.FILTER_MODE_NEAREST }
+                        shader.setInputBuffer("field", input)
+                        publishedBitmap = bitmap
+                    }
+                    setUniforms(shader, grid, mode, isDark, state)
+                    if (brush == null) brush = ShaderBrush(shader)
+                } else {
+                    fallbackField = field.copyOf()
+                    fallbackGrid = grid
+                    fallbackDark = isDark
+                    fallbackDictation = mode is DotScopeMode.Dictation
                 }
-                setUniforms(grid, mode, isDark, state)
-                if (brush == null) brush = ShaderBrush(shader)
             }
             true
         }
@@ -328,7 +356,8 @@ class DotScopeRenderer private constructor() {
         buffer.rewind()
     }
 
-    private fun setUniforms(grid: DotScopeGrid, mode: DotScopeMode, isDark: Boolean, state: FrameState) {
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun setUniforms(shader: RuntimeShader, grid: DotScopeGrid, mode: DotScopeMode, isDark: Boolean, state: FrameState) {
         val palette = DotScopePalette.pearlPalette(isDark)
         val isDictation: Boolean
         val window: FloatArray
@@ -359,6 +388,43 @@ class DotScopeRenderer private constructor() {
         shader.setFloatUniform("shape", shape)
     }
 
+    /** Pre-API 33: the simulated field, drawn dot by dot. */
+    fun drawFallback(scope: DrawScope) {
+        val grid = fallbackGrid ?: return
+        if (fallbackField.size < grid.count * 4) return
+        val palette = DotScopePalette.pearlPalette(fallbackDark)
+        for (row in 0 until grid.rows) {
+            for (column in 0 until grid.columns) {
+                val index = row * grid.columns + column
+                val base = index * 4
+                val you = fallbackField[base]
+                val agent = fallbackField[base + 1]
+                val freshness = fallbackField[base + 2].coerceIn(0f, 1f)
+                val light = max(you, agent)
+                if (light < 0.04f) continue
+                val total = you + agent
+                val youShare = if (total > 1e-4f) you / total else 0f
+                val agentBase = if (fallbackDictation) palette.you else palette.agent
+                val agentCore = if (fallbackDictation) palette.youCore else palette.agentCore
+                fun mixed(base: FloatArray, core: FloatArray, offset: Int): Float =
+                    base[offset] + (core[offset] - base[offset]) * freshness
+                fun channel(offset: Int): Float {
+                    val from = mixed(agentBase, agentCore, offset)
+                    val to = mixed(palette.you, palette.youCore, offset)
+                    return from + (to - from) * youShare
+                }
+                scope.drawCircle(
+                    color = Color(channel(0), channel(1), channel(2), light.coerceIn(0f, 1f)),
+                    radius = grid.pitch * (0.18f + 0.20f * min(1f, light)),
+                    center = Offset(
+                        grid.originX + (column + 0.5f) * grid.pitch,
+                        grid.originY + (row + 0.5f) * grid.pitch,
+                    ),
+                )
+            }
+        }
+    }
+
     companion object {
         /**
          * Builds the shader once off the main thread, so the first scope (a held mic's bar) appears
@@ -368,6 +434,7 @@ class DotScopeRenderer private constructor() {
         fun prepare() {
             if (prepared) return
             prepared = true
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
             Thread { runCatching { RuntimeShader(DotScopeShaders.dotScopeFragment) } }.start()
         }
 

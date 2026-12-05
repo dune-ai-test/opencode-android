@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pre-API 31 counterpart of data_extraction_rules.xml: the same files stay on this phone. -->
+<full-backup-content>
+    <exclude domain="file" path="support/composer-state.json" />
+    <exclude domain="file" path="support/ComposerAttachments/" />
+    <exclude domain="file" path="support/" />
+    <exclude domain="file" path="documents/" />
+</full-backup-content>

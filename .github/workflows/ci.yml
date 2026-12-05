@@ -18,7 +18,8 @@ permissions:
 
 jobs:
   check:
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    # Fork: GitHub-hosted runner (Blacksmith runners are unavailable outside the upstream org).
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
       OC_VERSION_CODE: ${{ github.run_number }}
