@@ -181,5 +181,5 @@ internal object SystemSearchIndex {
     }
 
     private fun encode(value: String): String =
-        URLEncoder.encode(value, Charsets.UTF_8).replace("+", "%20")
+        URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 }
