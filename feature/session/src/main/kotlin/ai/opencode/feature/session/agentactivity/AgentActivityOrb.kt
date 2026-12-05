@@ -210,7 +210,7 @@ object AgentActivityOrb {
             drawOrbFallback(packed, box, m, dark)
             return
         }
-        val shader = AgentActivityShaders.orbShader
+        val shader = AgentActivityShaders.orbShader()
         shader.setFloatUniform("header0", packed.header0)
         shader.setFloatUniform("header1", packed.header1)
         shader.setFloatUniform("glowRGB", packed.glowRGB)
@@ -220,7 +220,7 @@ object AgentActivityOrb {
         shader.setFloatUniform("accentCore", packed.accentCore)
         shader.setFloatUniform("cells", packed.cells)
         translate((size.width - box) / 2 - m, (size.height - box) / 2 - m) {
-            drawIntoCanvas { it.nativeCanvas.drawRect(0f, 0f, side, side, AgentActivityShaders.orbPaint) }
+            drawIntoCanvas { it.nativeCanvas.drawRect(0f, 0f, side, side, AgentActivityShaders.orbPaint()) }
         }
     }
 
