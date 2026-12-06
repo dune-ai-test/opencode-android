@@ -6,6 +6,8 @@ import ai.opencode.core.sharing.SharedKey
 import ai.opencode.core.sharing.SharedKeys
 import ai.opencode.core.sharing.shared
 import android.content.pm.ApplicationInfo
+import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 
@@ -18,9 +20,21 @@ object InternalBuild {
     val isEnabled: Boolean by lazy {
         isDebug || runCatching {
             val context = dependency(AppContext)
-            detect(isDebug = false, installingPackageName = context.packageManager.getInstallSourceInfo(context.packageName).installingPackageName)
+            detect(isDebug = false, installingPackageName = installingPackageName(context))
         }.getOrDefault(false)
     }
+
+    @Suppress("DEPRECATION")
+    private fun installingPackageName(context: android.content.Context): String? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            installSourcePackageName(context)
+        } else {
+            context.packageManager.getInstallerPackageName(context.packageName)
+        }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun installSourcePackageName(context: android.content.Context): String? =
+        context.packageManager.getInstallSourceInfo(context.packageName).installingPackageName
 
     /** Google Play's installer stands in for the App Store receipt. */
     fun detect(isDebug: Boolean, installingPackageName: String?): Boolean = isDebug || installingPackageName != PLAY_STORE

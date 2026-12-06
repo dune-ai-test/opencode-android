@@ -6,6 +6,7 @@ import ai.opencode.core.ui.appFormattingLocale
 import ai.opencode.server.retry.NetworkPathMonitor
 import android.icu.number.Notation
 import android.icu.number.NumberFormatter
+import android.os.Build
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import java.text.NumberFormat
@@ -121,11 +122,29 @@ data class LinkPreview(
 
         /** A repository's stars and language, as its facts read. */
         fun repositoryFacts(details: GitHubPreview): String? {
-            val stars = details.stars?.let {
-                "★ " + NumberFormatter.withLocale(appFormattingLocale()).notation(Notation.compactShort()).format(it).toString()
-            }
+            val stars = details.stars?.let { "★ " + compactNumber(it) }
             val parts = listOfNotNull(stars, details.language)
             return if (parts.isEmpty()) null else parts.joinToString(" · ")
+        }
+
+        /** ICU compact notation where it exists (API 30+); a scaled K/M form below. */
+        private fun compactNumber(value: Int): String {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                return NumberFormatter.withLocale(appFormattingLocale()).notation(Notation.compactShort()).format(value).toString()
+            }
+            val locale = appFormattingLocale()
+            fun scaled(amount: Double, suffix: String): String {
+                val format = NumberFormat.getNumberInstance(locale).apply {
+                    maximumFractionDigits = 1
+                    minimumFractionDigits = 0
+                }
+                return format.format(amount) + suffix
+            }
+            return when {
+                value < 1_000 -> NumberFormat.getIntegerInstance(locale).format(value)
+                value < 1_000_000 -> scaled(value / 1_000.0, "K")
+                else -> scaled(value / 1_000_000.0, "M")
+            }
         }
 
         /** Grouped digits in the reader's locale (a GitHub issue's comments). */

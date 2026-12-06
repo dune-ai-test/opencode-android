@@ -59,8 +59,19 @@ suspend fun motionFrameLoop(
 @Composable
 fun rememberFrameDurationSeconds(): Double {
     val view = LocalView.current
-    val rate = view.display?.refreshRate?.takeIf { it > 0f } ?: 60f
+    val rate = displayRefreshRate(view)
     return remember(rate) { 1.0 / rate }
+}
+
+private fun displayRefreshRate(view: android.view.View): Float {
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+        return view.display?.refreshRate?.takeIf { it > 0f } ?: 60f
+    }
+    @Suppress("DEPRECATION")
+    val manager = view.context.getSystemService(android.view.WindowManager::class.java)
+    @Suppress("DEPRECATION")
+    val display = manager?.defaultDisplay
+    return display?.refreshRate?.takeIf { it > 0f } ?: 60f
 }
 
 /** Android's Reduce Motion: Remove animations (animator duration scale 0). Live-updating. */

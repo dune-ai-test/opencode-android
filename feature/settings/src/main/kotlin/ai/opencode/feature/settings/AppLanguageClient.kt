@@ -5,8 +5,11 @@ import ai.opencode.core.dependencies.DependencyKey
 import ai.opencode.core.dependencies.dependency
 import android.app.LocaleConfig
 import android.app.LocaleManager
+import android.content.res.XmlResourceParser
 import android.icu.util.ULocale
+import android.os.Build
 import android.os.LocaleList
+import org.xmlpull.v1.XmlPullParser
 import java.text.Normalizer
 import java.util.Locale
 
@@ -27,29 +30,43 @@ class AppLanguageClient(
     companion object Key : DependencyKey<AppLanguageClient> {
         override val liveValue: AppLanguageClient by lazy {
             val context = dependency(AppContext)
-            val manager = context.getSystemService(LocaleManager::class.java)
             AppLanguageClient(
                 supported = {
-                    val locales = LocaleConfig(context).supportedLocales
-                    val list = mutableListOf<Locale>()
-                    if (locales != null) {
-                        for (index in 0 until locales.size()) list.add(locales.get(index))
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        val locales = LocaleConfig(context).supportedLocales
+                        val list = mutableListOf<Locale>()
+                        if (locales != null) {
+                            for (index in 0 until locales.size()) list.add(locales.get(index))
+                        }
+                        list
+                    } else {
+                        supportedFromLocaleConfig(context)
                     }
-                    list
                 },
                 current = {
-                    val locales = manager.applicationLocales
-                    if (locales.isEmpty) null else locales.get(0)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        val locales = checkNotNull(context.getSystemService(LocaleManager::class.java)).applicationLocales
+                        if (locales.isEmpty) null else locales.get(0)
+                    } else {
+                        null
+                    }
                 },
                 systemLocales = {
-                    val locales = manager.systemLocales
+                    val locales: LocaleList = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        checkNotNull(context.getSystemService(LocaleManager::class.java)).systemLocales
+                    } else {
+                        LocaleList.getDefault()
+                    }
                     val list = mutableListOf<Locale>()
                     for (index in 0 until locales.size()) list.add(locales.get(index))
                     if (list.isEmpty()) list.add(Locale.getDefault())
                     list
                 },
                 set = { locale ->
-                    manager.applicationLocales = if (locale == null) LocaleList.getEmptyLocaleList() else LocaleList(locale)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        checkNotNull(context.getSystemService(LocaleManager::class.java)).applicationLocales =
+                            if (locale == null) LocaleList.getEmptyLocaleList() else LocaleList(locale)
+                    }
                 },
             )
         }
@@ -114,4 +131,28 @@ object AppLanguages {
 
     private fun folded(text: String): String =
         Normalizer.normalize(text, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase(Locale.ROOT)
+}
+
+/** The generated locale config's languages, for systems without the per-app language APIs. */
+private fun supportedFromLocaleConfig(context: android.content.Context): List<Locale> {
+    val resources = context.resources
+    val id = resources.getIdentifier("locales_config", "xml", context.packageName)
+    if (id == 0) return emptyList()
+    val parser: XmlResourceParser = runCatching { resources.getXml(id) }.getOrNull() ?: return emptyList()
+    val list = mutableListOf<Locale>()
+    try {
+        var event = parser.eventType
+        while (event != XmlPullParser.END_DOCUMENT) {
+            if (event == XmlPullParser.START_TAG && parser.name == "locale") {
+                val name = parser.getAttributeValue("http://schemas.android.com/apk/res/android", "name")
+                if (!name.isNullOrEmpty()) list.add(Locale.forLanguageTag(name))
+            }
+            event = parser.next()
+        }
+    } catch (_: Exception) {
+        // An unreadable config leaves the language list to the system default alone.
+    } finally {
+        parser.close()
+    }
+    return list
 }

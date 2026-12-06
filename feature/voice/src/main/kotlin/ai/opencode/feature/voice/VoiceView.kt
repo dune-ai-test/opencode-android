@@ -2,7 +2,6 @@ package ai.opencode.feature.voice
 
 import ai.opencode.core.R as CoreR
 import ai.opencode.core.ui.OpenCodeRadius
-import ai.opencode.core.motion.transitionBlurEffect
 
 import ai.opencode.core.ui.excludedFromDrawerPan
 import ai.opencode.core.ui.floating
@@ -336,7 +335,7 @@ private fun Modifier.reachFade(
     val shown = if (showsAbove) t else 1 - t
     // No blur on content all but gone or all but whole: it costs a full pass and shows nothing.
     val radius = if (blurs && shown > 0.04f && shown < 0.98f) (1 - shown) * ComposerExpansion.revealBlur else 0f
-    renderEffect = transitionBlurEffect(radius * density)
+    renderEffect = null
     alpha = max(shown, minimum)
 }
 

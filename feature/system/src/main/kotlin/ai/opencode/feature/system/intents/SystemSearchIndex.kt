@@ -17,6 +17,8 @@ import android.app.appsearch.RemoveByDocumentIdRequest
 import android.app.appsearch.SearchSpec
 import android.app.appsearch.SetSchemaRequest
 import android.content.Context
+import android.os.Build
+import androidx.annotation.RequiresApi
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -39,6 +41,7 @@ import kotlin.coroutines.resume
  * domain) the server key; only what changed is indexed, sessions that left the list are removed,
  * and a forgotten server's whole namespace goes. Failures are logged and otherwise ignored.
  */
+@RequiresApi(Build.VERSION_CODES.S)
 internal object SystemSearchIndex {
     private const val DATABASE = "opencode-sessions"
     private const val THING = "builtin:Thing"
@@ -177,5 +180,6 @@ internal object SystemSearchIndex {
         if (failures != 0) AppLog.app.debug { "System search $what failed count=$failures" }
     }
 
-    private fun encode(value: String): String = URLEncoder.encode(value, Charsets.UTF_8).replace("+", "%20")
+    private fun encode(value: String): String =
+        URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 }

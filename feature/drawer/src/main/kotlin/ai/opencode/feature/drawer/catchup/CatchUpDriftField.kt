@@ -3,7 +3,10 @@ package ai.opencode.feature.drawer.catchup
 import ai.opencode.core.motion.rememberReduceMotion
 import ai.opencode.core.ui.OpenCodeTheme
 import android.graphics.RuntimeShader
+import android.graphics.Shader
+import android.os.Build
 import android.view.accessibility.AccessibilityManager
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
@@ -19,7 +22,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -80,8 +87,12 @@ fun CatchUpDriftFieldView(isFinished: Boolean, modifier: Modifier = Modifier) {
             isDark = isDark,
             safeTopPx = safeTop.toFloat(),
             safeBottomPx = safeBottom.toFloat(),
-        ) ?: return@Canvas
-        drawRect(ShaderBrush(shader))
+        )
+        if (shader != null) {
+            drawRect(ShaderBrush(shader))
+        } else {
+            renderer.drawFallback(this)
+        }
     }
 }
 
@@ -104,8 +115,24 @@ internal fun rememberTouchExplorationEnabled(): Boolean {
 }
 /** Owns the shader and its uniforms. */
 internal class CatchUpDriftRenderer {
-    private val shader = RuntimeShader(SHADER)
+    private var shaderRef: Shader? = null
     private val startTime = clock()
+
+    /** The last frame's geometry, kept for the pre-API 33 fallback wash. */
+    var lastFrame: DriftFrame? = null
+        private set
+
+    internal data class DriftFrame(
+        val level: Float,
+        val isDark: Boolean,
+        val centreX: Float,
+        val centreY: Float,
+        val reach: Float,
+    )
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun runtimeShader(): RuntimeShader =
+        shaderRef as? RuntimeShader ?: RuntimeShader(SHADER).also { shaderRef = it }
 
     fun update(
         widthPx: Float,
@@ -118,7 +145,7 @@ internal class CatchUpDriftRenderer {
         isDark: Boolean,
         safeTopPx: Float,
         safeBottomPx: Float,
-    ): RuntimeShader? {
+    ): Shader? {
         if (widthPx < 1 || heightPx < 1 || scale <= 0) return null
         val widthPt = widthPx / scale
         val heightPt = heightPx / scale
@@ -156,6 +183,15 @@ internal class CatchUpDriftRenderer {
         val centreY = (stageTop + stageBottom) * 0.5f
 
         val palette = if (isDark) DARK else LIGHT
+        lastFrame = DriftFrame(
+            level = level,
+            isDark = isDark,
+            centreX = centreX * scale,
+            centreY = centreY * scale,
+            reach = max(widthPx, heightPx),
+        )
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
+        val shader = runtimeShader()
         shader.setFloatUniform("grid", PITCH_PT * scale, cols, rows, scale)
         shader.setFloatUniform("origin", originXPt * scale, originYPt * scale, heightPx, if (isDark) 1f else 0f)
         shader.setFloatUniform("look", time, level, swell, finishTime)
@@ -165,6 +201,25 @@ internal class CatchUpDriftRenderer {
         shader.setFloatUniform("agent", palette[6], palette[7], palette[8], 1f)
         shader.setFloatUniform("agentCore", palette[9], palette[10], palette[11], 1f)
         return shader
+    }
+
+    /** Pre-API 33, where AGSL is unavailable: a calm pearl wash at the stage centre. */
+    fun drawFallback(scope: DrawScope) {
+        val frame = lastFrame ?: return
+        if (frame.reach <= 0f) return
+        val palette = if (frame.isDark) DARK else LIGHT
+        val base = Color(palette[0], palette[1], palette[2])
+        val core = Color(palette[3], palette[4], palette[5])
+        val strength = (0.10f + 0.22f * frame.level) * if (frame.isDark) 1f else 0.8f
+        scope.drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(core.copy(alpha = strength), base.copy(alpha = strength * 0.45f), Color.Transparent),
+                center = Offset(frame.centreX, frame.centreY),
+                radius = frame.reach * 0.55f,
+            ),
+            center = Offset(frame.centreX, frame.centreY),
+            radius = frame.reach * 0.55f,
+        )
     }
 
     companion object {

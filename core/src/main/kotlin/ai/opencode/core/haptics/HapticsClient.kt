@@ -8,12 +8,14 @@ import ai.opencode.core.diagnostics.LabMarks
 import ai.opencode.core.log.AppLog
 import android.media.AudioManager
 import android.content.Context
+import android.os.Build
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.VibrationEffect.Composition
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
+import androidx.annotation.RequiresApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -114,8 +116,12 @@ fun <T> HapticEffect(haptic: Haptic, trigger: T, condition: (old: T, new: T) -> 
 internal class LiveHaptics(context: Context) {
     private val context = context.applicationContext
     private val vibrator: Vibrator =
-        (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
-    private val primitives = vibrator.areAllPrimitivesSupported(
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
+        } else {
+            context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+        }
+    private val primitives = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && vibrator.areAllPrimitivesSupported(
         Composition.PRIMITIVE_CLICK,
         Composition.PRIMITIVE_TICK,
         Composition.PRIMITIVE_LOW_TICK,
@@ -139,24 +145,37 @@ internal class LiveHaptics(context: Context) {
         LabMarks.mark(AudioSessionHaptics.traceLine(kind, appActive = active, callActive = AudioSessionHaptics.isCallActive(), audio = audio))
     }
 
-    private val touch = VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH)
+    private var touchAttributes: Any? = null
     private val grainEffects = arrayOfNulls<VibrationEffect>(FieldGrain.Kind.entries.size * FieldGrain.LEVELS)
 
     /** One field grain: a single primitive on touch attributes, or nothing without primitive support. */
     fun playGrain(kind: FieldGrain.Kind, level: Int) {
-        if (!primitives || !isActive() || !systemHapticsEnabled() || !vibrator.hasVibrator()) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || !primitives || !isActive() || !systemHapticsEnabled() || !vibrator.hasVibrator()) return
         val index = kind.ordinal * FieldGrain.LEVELS + level.coerceIn(0, FieldGrain.LEVELS - 1)
         var effect = grainEffects[index]
         if (effect == null) {
-            val primitive = when (kind) {
-                FieldGrain.Kind.low -> Composition.PRIMITIVE_LOW_TICK
-                FieldGrain.Kind.fine -> Composition.PRIMITIVE_TICK
-            }
-            effect = VibrationEffect.startComposition().addPrimitive(primitive, FieldGrain.scale(level)).compose()
+            effect = grainEffect(kind, level)
             grainEffects[index] = effect
         }
-        runCatching { vibrator.vibrate(effect, touch) }
-            .onFailure { AppLog.app.error { "Field haptic failed: ${it::class.java.simpleName}" } }
+        runCatching {
+            val prepared = effect
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val touch = touchAttributes as? VibrationAttributes
+                    ?: VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH).also { touchAttributes = it }
+                vibrator.vibrate(prepared, touch)
+            } else {
+                vibrator.vibrate(prepared)
+            }
+        }.onFailure { AppLog.app.error { "Field haptic failed: ${it::class.java.simpleName}" } }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun grainEffect(kind: FieldGrain.Kind, level: Int): VibrationEffect {
+        val primitive = when (kind) {
+            FieldGrain.Kind.low -> Composition.PRIMITIVE_LOW_TICK
+            FieldGrain.Kind.fine -> Composition.PRIMITIVE_TICK
+        }
+        return VibrationEffect.startComposition().addPrimitive(primitive, FieldGrain.scale(level)).compose()
     }
 
     private fun isActive(): Boolean =
@@ -166,7 +185,12 @@ internal class LiveHaptics(context: Context) {
         Settings.System.getInt(context.contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) != 0
 
     private fun effect(feedback: HapticFeedback): VibrationEffect {
-        if (!primitives) return fallback(feedback)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || !primitives) return fallback(feedback)
+        return composedEffect(feedback)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun composedEffect(feedback: HapticFeedback): VibrationEffect {
         val composition = VibrationEffect.startComposition()
         when (feedback) {
             HapticFeedback.Selection -> composition.addPrimitive(Composition.PRIMITIVE_TICK, 0.6f)

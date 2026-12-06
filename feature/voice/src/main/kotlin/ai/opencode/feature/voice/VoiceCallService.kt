@@ -6,6 +6,7 @@ import android.app.*
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
+import androidx.annotation.RequiresApi
 import androidx.core.net.toUri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -200,6 +201,7 @@ open class VoiceCallService : Service() {
             stopSelf(startId)
         }
     }
+    @RequiresApi(35)
     override fun onTimeout(startId: Int, fgsType: Int) {
         state?.let { commands.send(it.callID, VoiceCallCommands.Action.end); commands.deactivate(it.callID) }
         state = null; stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(startId)

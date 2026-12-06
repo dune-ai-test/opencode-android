@@ -2,6 +2,7 @@ package ai.opencode.feature.session
 
 import ai.opencode.core.dependencies.AppContext
 import ai.opencode.core.dependencies.dependency
+import ai.opencode.core.dependencies.registerReceiverCompat
 import ai.opencode.core.store.PresentationAction
 import ai.opencode.core.store.StoreOf
 import ai.opencode.feature.voice.VoiceCallAudioFeature
@@ -59,7 +60,7 @@ internal fun SessionVoiceLabTriggers(store: StoreOf<SessionFeature.State, Sessio
             }
         }
         val filter = IntentFilter().apply { VoiceLabTrigger.entries.forEach { addAction(it.notification) } }
-        val registered = runCatching { context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED) }.isSuccess
+        val registered = runCatching { context.registerReceiverCompat(receiver, filter, exported = true) }.isSuccess
         onDispose { if (registered) runCatching { context.unregisterReceiver(receiver) } }
     }
 }

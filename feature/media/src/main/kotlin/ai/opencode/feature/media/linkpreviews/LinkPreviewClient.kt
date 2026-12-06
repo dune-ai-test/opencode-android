@@ -3,6 +3,7 @@ package ai.opencode.feature.media
 import ai.opencode.core.dependencies.AppContext
 import ai.opencode.core.dependencies.DependencyKey
 import ai.opencode.core.dependencies.dependency
+import ai.opencode.core.dependencies.registerReceiverCompat
 import ai.opencode.server.retry.NetworkPathMonitor
 import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
@@ -722,14 +723,14 @@ private object LinkPreviewLabGate {
             released.complete(Unit)
         } else {
             runCatching {
-                dependency(AppContext).applicationContext.registerReceiver(
+                dependency(AppContext).applicationContext.registerReceiverCompat(
                     object : BroadcastReceiver() {
                         override fun onReceive(context: Context, intent: Intent) {
                             released.complete(Unit)
                         }
                     },
                     IntentFilter(RELEASE),
-                    Context.RECEIVER_EXPORTED,
+                    exported = true,
                 )
             }.onFailure { released.complete(Unit) }
         }

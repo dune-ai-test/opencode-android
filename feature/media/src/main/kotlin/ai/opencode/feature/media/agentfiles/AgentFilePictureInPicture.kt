@@ -1,5 +1,6 @@
 package ai.opencode.feature.media
 
+import ai.opencode.core.dependencies.registerReceiverCompat
 import ai.opencode.core.log.AppLog
 import android.app.Activity
 import android.app.PendingIntent
@@ -87,7 +88,7 @@ internal class AgentFilePictureInPicture(private val activity: ComponentActivity
     fun attach() {
         player.addListener(listener)
         activity.addOnPictureInPictureModeChangedListener(modeListener)
-        activity.registerReceiver(receiver, IntentFilter(action), Context.RECEIVER_NOT_EXPORTED)
+        activity.registerReceiverCompat(receiver, IntentFilter(action), exported = false)
         update()
     }
 
@@ -98,7 +99,11 @@ internal class AgentFilePictureInPicture(private val activity: ComponentActivity
         // The activity's params outlive the page: nothing starts PiP once the video is gone.
         if (isSupported) {
             runCatching {
-                activity.setPictureInPictureParams(PictureInPictureParams.Builder().setAutoEnterEnabled(false).setActions(emptyList()).build())
+                val builder = PictureInPictureParams.Builder().setActions(emptyList())
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                    builder.setAutoEnterEnabled(false)
+                }
+                activity.setPictureInPictureParams(builder.build())
             }
         }
     }
@@ -118,10 +123,14 @@ internal class AgentFilePictureInPicture(private val activity: ComponentActivity
 
     private fun params(): PictureInPictureParams {
         val builder = PictureInPictureParams.Builder()
-            // Like AVKit's, the window follows the playing video home.
-            .setAutoEnterEnabled(player.isPlaying)
-            .setSeamlessResizeEnabled(true)
             .setActions(listOf(playPauseAction()))
+        // Like AVKit's, the window follows the playing video home.
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            builder.setAutoEnterEnabled(player.isPlaying)
+        }
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S_V2) {
+            builder.setSeamlessResizeEnabled(true)
+        }
         aspectRatio()?.let(builder::setAspectRatio)
         videoFrame?.let { frame ->
             builder.setSourceRectHint(
