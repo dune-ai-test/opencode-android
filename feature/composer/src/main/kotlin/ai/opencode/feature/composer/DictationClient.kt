@@ -479,7 +479,7 @@ private class SpeechSetup(private val context: Context) {
         if (!installed && !available) throw DictationError.LocaleUnsupported()
         val result = Language(language, onDevice = installed && onDevice, isInstallFallback = !installed)
         resolved = result
-        result
+        return result
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
