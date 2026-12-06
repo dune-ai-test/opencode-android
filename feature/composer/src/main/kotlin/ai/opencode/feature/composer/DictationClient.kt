@@ -451,6 +451,9 @@ private class SpeechSetup(private val context: Context) {
             setupModern(install)
         } else {
             // No on-device recognizer or support query before API 33: the default service takes the current language.
+            if (!withContext(Dispatchers.Main) { SpeechRecognizer.isRecognitionAvailable(context) }) {
+                throw DictationError.LocaleUnsupported()
+            }
             Language(bestLocale(null), onDevice = false, isInstallFallback = false)
         }
         resolved = result
@@ -605,11 +608,20 @@ private class LoadedSpeech(
     fun model(): DictationModel = DictationModel(
         start = { input, format -> withContext(Dispatchers.Main) { start(input, format) } },
         finish = {
-            // The classic recognizer owns its microphone and ends on silence; stop asks it to finalize now.
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                done.await()
+            } else {
+                // The classic recognizer owns its microphone and ends on silence; stop asks it to
+                // finalize now, and gives it a bounded moment before cancelling outright.
                 withContext(Dispatchers.Main) { runCatching { recognizer.stopListening() } }
+                val finished = withTimeoutOrNull(3.seconds) { done.await() }
+                if (finished == null) {
+                    withContext(Dispatchers.Main) {
+                        runCatching { recognizer.cancel() }
+                        end(null)
+                    }
+                }
             }
-            done.await()
         },
         isInstallFallback = isInstallFallback,
         cancel = {
@@ -639,8 +651,10 @@ private class LoadedSpeech(
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
         if (fedInternally) {
+            // Offline preference only where supported languages were queried (API 33+): forcing
+            // it on the classic recognizer fails the language when no offline pack is installed.
+            intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             intent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, readEnd)
                 .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
                 .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
