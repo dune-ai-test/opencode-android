@@ -431,13 +431,11 @@ private class SpeechSetup(private val context: Context) {
      * with [DictationModelNotInstalled] and nothing is resolved yet.
      */
     suspend fun loadedModel(install: Boolean): LoadedSpeech {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) throw DictationError.LocaleUnsupported()
         val (language, onDevice, isInstallFallback) = setup(install)
         return withContext(Dispatchers.Main) {
-            val recognizer = if (onDevice) {
-                createOnDeviceRecognizer()
-            } else {
-                SpeechRecognizer.createSpeechRecognizer(context)
+            var recognizer = SpeechRecognizer.createSpeechRecognizer(context)
+            if (onDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                recognizer = createOnDeviceRecognizer()
             }
             LoadedSpeech(recognizer, language, onDevice, isInstallFallback)
         }
@@ -447,9 +445,20 @@ private class SpeechSetup(private val context: Context) {
      * One shared resolution and install: every load joins the one under way. A
      * failure isn't kept, so a later attempt retries.
      */
-    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     private suspend fun setup(install: Boolean): Language = mutex.withLock {
         resolved?.let { return it }
+        val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            setupModern(install)
+        } else {
+            // No on-device recognizer or support query before API 33: the default service takes the current language.
+            Language(bestLocale(null), onDevice = false, isInstallFallback = false)
+        }
+        resolved = result
+        result
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private suspend fun setupModern(install: Boolean): Language {
         val onDevice = withContext(Dispatchers.Main) { SpeechRecognizer.isOnDeviceRecognitionAvailable(context) }
         val available = withContext(Dispatchers.Main) { SpeechRecognizer.isRecognitionAvailable(context) }
         if (!onDevice && !available) throw DictationError.LocaleUnsupported()
@@ -595,7 +604,13 @@ private class LoadedSpeech(
 
     fun model(): DictationModel = DictationModel(
         start = { input, format -> withContext(Dispatchers.Main) { start(input, format) } },
-        finish = { done.await() },
+        finish = {
+            // The classic recognizer owns its microphone and ends on silence; stop asks it to finalize now.
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                withContext(Dispatchers.Main) { runCatching { recognizer.stopListening() } }
+            }
+            done.await()
+        },
         isInstallFallback = isInstallFallback,
         cancel = {
             withContext(Dispatchers.Main) {
@@ -609,23 +624,32 @@ private class LoadedSpeech(
     private fun start(input: DictationInput, format: DictationAudioFormat): ReceiveChannel<DictationResult> {
         val channel = Channel<DictationResult>(Channel.UNLIMITED)
         results = channel
-        val (read, write) = ParcelFileDescriptor.createPipe().let { it[0] to it[1] }
-        readEnd = read
-        val writer = PipeWriter(write).also { this.writer = it }
+        // Feeding our own PCM through a pipe (one segmented session) is API 33+; below that the
+        // recognizer captures the microphone itself and our recording only drives the level meter.
+        val fedInternally = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        val writer = if (fedInternally) {
+            val (read, write) = ParcelFileDescriptor.createPipe().let { it[0] to it[1] }
+            readEnd = read
+            PipeWriter(write).also { this.writer = it }
+        } else {
+            null
+        }
         recognizer.setRecognitionListener(Listener(channel))
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-            .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, read)
-            .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
-            .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
-            .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, TARGET.sampleRate)
-            // One session for the whole recording: it ends with the audio.
-            .putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE)
+        if (fedInternally) {
+            intent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, readEnd)
+                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
+                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
+                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, TARGET.sampleRate)
+                // One session for the whole recording: it ends with the audio.
+                .putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE)
+        }
         recognizer.startListening(intent)
-        input.connect(BufferConverter(format, TARGET), writer)
+        if (writer != null) input.connect(BufferConverter(format, TARGET), writer)
         return channel
     }
 
